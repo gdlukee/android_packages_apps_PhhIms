@@ -112,7 +112,12 @@ class PhhMmTelFeature(
         return result
     }
 
-    private fun setMmTelCapabilityForRadioTech(capability: Int, radioTech: Int, enabled: Boolean) {
+    private fun setMmTelCapabilityForRadioTech(
+        requestedCapability: Int,
+        radioTech: Int,
+        enabled: Boolean,
+    ) {
+        val capability = requestedCapability and SUPPORTED_MMTEL_CAPABILITIES
         synchronized(enabledMmTelCapabilitiesByRadioTech) {
             configuredMmTelRadioTechs += radioTech
             val oldCaps = enabledMmTelCapabilitiesByRadioTech[radioTech] ?: 0
@@ -220,6 +225,11 @@ class PhhMmTelFeature(
     }
 
     companion object {
+        // No video calls. UT is not implemented either: if it was reported,
+        // telephony would send call forwarding/waiting here and not to the RIL.
+        private const val SUPPORTED_MMTEL_CAPABILITIES =
+            MmTelCapabilities.CAPABILITY_TYPE_VOICE or MmTelCapabilities.CAPABILITY_TYPE_SMS
+
         private const val TAG = "PHH MmTelFeature"
         private const val INVALID_SUBSCRIPTION_RETIRE_DELAY_MS = 5_000L
     }
