@@ -9,10 +9,13 @@ import android.content.IntentFilter
 import android.os.Binder
 import android.os.SystemClock
 import android.telephony.Rlog
+import android.telephony.TelephonyManager
 import android.telephony.ims.ImsService
+import android.telephony.ims.feature.ImsFeature
 import android.telephony.ims.feature.MmTelFeature
 import android.telephony.ims.feature.RcsFeature
 import android.telephony.ims.stub.ImsConfigImplBase
+import android.telephony.ims.stub.ImsFeatureConfiguration
 import android.telephony.ims.stub.ImsRegistrationImplBase
 
 class PhhImsService : ImsService() {
@@ -105,6 +108,15 @@ class PhhImsService : ImsService() {
                 "subscriptionId=$subscriptionId reason=$reason",
         )
         feature.onSubscriptionChangedFromService(subscriptionId)
+    }
+
+    // Used when the service is selected at runtime (cmd phone ims set-ims-service)
+    // and not by config_ims_mmtel_package: the manifest metadata is ignored then.
+    override fun querySupportedImsFeatures(): ImsFeatureConfiguration {
+        val slotCount = getSystemService(TelephonyManager::class.java).activeModemCount
+        val builder = ImsFeatureConfiguration.Builder()
+        repeat(slotCount) { slotId -> builder.addFeature(slotId, ImsFeature.FEATURE_MMTEL) }
+        return builder.build()
     }
 
     override fun createMmTelFeatureForSubscription(
