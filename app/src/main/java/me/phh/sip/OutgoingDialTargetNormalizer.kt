@@ -51,7 +51,7 @@ object OutgoingDialTargetNormalizer {
             Rlog.d(
                 logTag,
                 "Carrier-policy normalized public number to E.164: " +
-                    "raw=$rawPhoneNumber stripped=$stripped e164=$e164 " +
+                    "raw=${Rlog.pii(logTag, rawPhoneNumber)} stripped=${Rlog.pii(logTag, stripped)} e164=${Rlog.pii(logTag, e164)} " +
                     "carrier=${carrierSettings.mccMnc} countryIso=$countryIso",
             )
             return e164
@@ -71,7 +71,7 @@ object OutgoingDialTargetNormalizer {
             Rlog.w(
                 logTag,
                 "Could not normalize outgoing dial target to E.164: " +
-                    "raw=$rawPhoneNumber stripped=$stripped countryIso=$countryIso",
+                    "raw=${Rlog.pii(logTag, rawPhoneNumber)} stripped=${Rlog.pii(logTag, stripped)} countryIso=$countryIso",
             )
             return stripped
         }

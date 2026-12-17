@@ -282,7 +282,7 @@ internal class SipSmsHandler(
                 .orEmpty()
             Rlog.d(
                 tag,
-                "SIP SMS write complete label=$label bytes=${bytes.size} firstLine=$firstLine",
+                "SIP SMS write complete label=$label bytes=${bytes.size} firstLine=${Rlog.pii(tag, firstLine)}",
             )
         }
         return written

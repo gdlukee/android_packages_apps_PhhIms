@@ -319,7 +319,7 @@ Content-Length: 0
         )
         Rlog.d(
             logTag,
-            "Incoming dialog Contact: $dialogContact " +
+            "Incoming dialog Contact: ${Rlog.pii(logTag, dialogContact)} " +
                 "transport=$incomingDialogTransport callId=$incomingCallId",
         )
         return dialogContact

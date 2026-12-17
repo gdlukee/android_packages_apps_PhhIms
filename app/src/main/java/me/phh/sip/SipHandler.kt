@@ -222,7 +222,7 @@ class SipHandler(
                 .orEmpty()
             Rlog.d(
                 TAG,
-                "SIP write complete label=$label bytes=${bytes.size} firstLine=$firstLine",
+                "SIP write complete label=$label bytes=${bytes.size} firstLine=${Rlog.pii(TAG, firstLine)}",
             )
         }
         return written
@@ -897,7 +897,7 @@ fun setRequestCallback(method: SipMethod, cb: (SipRequest) -> Int) {
             Rlog.w(
                 TAG,
                 "Forcing CSFB for MMI/service-code dial target: " +
-                    "raw=$number normalized=$normalizedNumber",
+                    "raw=${Rlog.pii(TAG, number)} normalized=${Rlog.pii(TAG, normalizedNumber)}",
             )
             return true
         }
@@ -906,7 +906,7 @@ fun setRequestCallback(method: SipMethod, cb: (SipRequest) -> Int) {
             Rlog.w(
                 TAG,
                 "Forcing CSFB for emergency dial target before normal IMS INVITE path: " +
-                    "raw=$number normalized=$normalizedNumber carrier=${carrierSettings.mccMnc}",
+                    "raw=${Rlog.pii(TAG, number)} normalized=${Rlog.pii(TAG, normalizedNumber)} carrier=${carrierSettings.mccMnc}",
             )
             return true
         }
@@ -915,7 +915,7 @@ fun setRequestCallback(method: SipMethod, cb: (SipRequest) -> Int) {
             Rlog.w(
                 TAG,
                 "Forcing CSFB for carrier-configured service code that reached IMS stripped: " +
-                    "raw=$number normalized=$normalizedNumber carrier=${carrierSettings.mccMnc}",
+                    "raw=${Rlog.pii(TAG, number)} normalized=${Rlog.pii(TAG, normalizedNumber)} carrier=${carrierSettings.mccMnc}",
             )
             return true
         }
@@ -2165,7 +2165,7 @@ fun onWfcDisabled(reason: String) {
 
 
     private fun requirePlainRegisterChallengeResponse(plainRegReply: SipMessage?): SipResponse? {
-        Rlog.d(TAG, "Received $plainRegReply")
+        Rlog.d(TAG, "Received ${plainRegReply?.safeLogSummary()}")
 
         if (plainRegReply !is SipResponse || plainRegReply.statusCode != 401) {
             Rlog.w(TAG, "Didn't get expected response from initial register, aborting")
@@ -2390,7 +2390,7 @@ fun onWfcDisabled(reason: String) {
                 register(plainSocket.gWriter())
 
                 val resyncReply = readPlainRegisterReply(plainSocket)
-                Rlog.d(TAG, "Received after AKA AUTS resynchronization $resyncReply")
+                Rlog.d(TAG, "Received after AKA AUTS resynchronization ${resyncReply?.safeLogSummary()}")
                 if (resyncReply !is SipResponse || resyncReply.statusCode != 401) {
                     Rlog.w(TAG, "Didn't get expected 401 after AKA AUTS resynchronization, aborting")
                     plainSocket.close()
@@ -2462,7 +2462,7 @@ fun onWfcDisabled(reason: String) {
             readReply = { readAuthenticatedRegisterReply() },
         ) ?: return
 
-        Rlog.d(TAG, "Received after canonical REGISTER realm retry $canonicalRegReply")
+        Rlog.d(TAG, "Received after canonical REGISTER realm retry ${canonicalRegReply?.safeLogSummary()}")
         if (canonicalRegReply is SipResponse && canonicalRegReply.statusCode == 200) {
             preferCanonicalRegisterRealmAfter494 = true
             Rlog.w(
@@ -2558,7 +2558,7 @@ fun onWfcDisabled(reason: String) {
             noResponseReason = "Authenticated SIP REGISTER got EOF/no response",
             readReply = { readAuthenticatedRegisterReply() },
         ) ?: return
-        Rlog.d(TAG, "Received $regReply")
+        Rlog.d(TAG, "Received ${regReply?.safeLogSummary()}")
 
         if (regReply !is SipResponse || regReply.statusCode != 200) {
             handleAuthenticatedRegisterFailure(

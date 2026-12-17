@@ -1198,7 +1198,7 @@ sipHandler.imsFailureCallback = {
                 }
 
                 override fun deflect(deflectNumber: String?) {
-                    Rlog.d(TAG, "Deflecting call to $deflectNumber")
+                    Rlog.d(TAG, "Deflecting call to ${Rlog.pii(TAG, deflectNumber)}")
                 }
 
                 override fun hold(profile: ImsStreamMediaProfile) {
@@ -1533,7 +1533,7 @@ sipHandler.imsFailureCallback = {
         if (csfbNumber != null) {
             Rlog.w(
                 TAG,
-                "Forcing CSFB for outgoing MMI/service-code-like dial target: $csfbNumber",
+                "Forcing CSFB for outgoing MMI/service-code-like dial target: ${Rlog.pii(TAG, csfbNumber)}",
             )
             return 1 /* PROCESS_CALL_CSFB */
         }

@@ -34,7 +34,7 @@ internal object SipMessageWriter {
             Rlog.w(
                 tag,
                 "Failed to write SIP bytes label=$label bytes=${bytes.size} " +
-                    "firstLine=$firstLine",
+                    "firstLine=${Rlog.pii(tag, firstLine)}",
                 t,
             )
             false
