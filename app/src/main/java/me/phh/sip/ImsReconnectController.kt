@@ -2,9 +2,11 @@
 package me.phh.sip
 
 import android.net.Network
+import android.os.SystemClock
 import android.telephony.Rlog
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
 internal class ImsReconnectController(
@@ -21,7 +23,15 @@ internal class ImsReconnectController(
         val newNetwork: Network?,
         val delayMs: Long,
         val generation: Int,
+        val throttled: Boolean,
     )
+
+    private companion object {
+        const val RAPID_RECONNECT_WINDOW_MS = 600_000L
+        const val RAPID_RECONNECTS_UNTHROTTLED = 3
+        const val RAPID_RECONNECT_MAX_SHIFT = 8
+        const val RAPID_RECONNECT_MAX_DELAY_MS = 300_000L
+    }
 
     private val reconnecting = AtomicBoolean(false)
     private val reconnectRetryScheduled = AtomicBoolean(false)
@@ -29,6 +39,8 @@ internal class ImsReconnectController(
     private val generation = AtomicInteger(0)
     private val pendingLock = Object()
     private var pendingRequest: PendingReconnectRequest? = null
+    private val rapidReconnects = AtomicInteger(0)
+    private val lastReconnectRequestMs = AtomicLong(0L)
 
     fun markConnected() {
         failureCount.set(0)
@@ -93,7 +105,8 @@ internal class ImsReconnectController(
         val exponentialDelayMs = baseDelayMs.coerceAtLeast(1L)
             .times(1L shl (failures - 1))
             .coerceAtMost(maxDelayMs.coerceAtLeast(1L))
-        val delayMs = explicitDelayMs?.coerceAtLeast(0L) ?: exponentialDelayMs
+        // Retry-After may lengthen the backoff, never shorten it (Retry-After: 0 loops).
+        val delayMs = explicitDelayMs?.coerceAtLeast(exponentialDelayMs) ?: exponentialDelayMs
 
         Rlog.w(tag, "$reason; reporting deregistered and retrying IMS registration in ${delayMs}ms")
         reportFailure()
@@ -101,11 +114,33 @@ internal class ImsReconnectController(
     }
 
     fun reconnectIms(reason: String, newNetwork: Network? = null, delayMs: Long = 1000L) {
+        // A successful REGISTER resets failureCount, so register-then-drop cycles
+        // need their own backoff.
+        val now = SystemClock.elapsedRealtime()
+        val sinceLastMs = now - lastReconnectRequestMs.getAndSet(now)
+        val rapid = if (sinceLastMs < RAPID_RECONNECT_WINDOW_MS) {
+            rapidReconnects.incrementAndGet()
+        } else {
+            rapidReconnects.set(0)
+            0
+        }
+        val throttled = rapid > RAPID_RECONNECTS_UNTHROTTLED
+        val effectiveDelayMs = if (throttled) {
+            val shift = (rapid - RAPID_RECONNECTS_UNTHROTTLED).coerceAtMost(RAPID_RECONNECT_MAX_SHIFT)
+            maxOf(delayMs, (1_000L shl shift).coerceAtMost(RAPID_RECONNECT_MAX_DELAY_MS))
+        } else {
+            delayMs
+        }
+        if (throttled) {
+            Rlog.w(tag, "Throttling IMS reconnect #$rapid to ${effectiveDelayMs}ms: $reason")
+        }
+
         val request = PendingReconnectRequest(
             reason = reason,
             newNetwork = newNetwork,
-            delayMs = delayMs,
+            delayMs = effectiveDelayMs,
             generation = generation.incrementAndGet(),
+            throttled = throttled,
         )
 
         synchronized(pendingLock) {
@@ -144,7 +179,7 @@ internal class ImsReconnectController(
                     val request = takePendingReconnectRequest() ?: break
 
                     try {
-                        val keepRegistrationDuringReconnect =
+                        val keepRegistrationDuringReconnect = !request.throttled &&
                             shouldKeepRegistrationDuringReconnect(request.reason, request.newNetwork)
                         Rlog.w(
                             tag,
