@@ -662,20 +662,6 @@ private val smsHandler = SipSmsHandler(
         callStarted.set(false)
         threadsStarted.set(false)
 
-        val hasPreservedHeldCall = heldForegroundCall != null
-        if (hasPreservedHeldCall) {
-            Rlog.w(
-                TAG,
-                "Skipping audio mode restore while held foreground call is preserved: " +
-                    "reason=$reason heldCallId=${heldForegroundCall?.callIdOrEmpty()}",
-            )
-        } else {
-            SipAudioModeRestorer.restoreAfterImsCall(
-                logTag = TAG,
-                context = ctxt,
-                reason = "stop runtime: $reason",
-                previousMode = null,
-            )
         }
         if (reason != "pending waiting INVITE reject") {
             clearPendingWaitingInvite(reason = "call runtime stopped: $reason")
@@ -4341,13 +4327,11 @@ fun onWfcDisabled(reason: String) {
     ): Boolean {
         val capture = SipUplinkAudioCaptureStarter.start(
             logTag = TAG,
-            context = ctxt,
             audioCodec = audioCodec,
             encoder = encoder,
         ) ?: return false
         val audioRecord = capture.audioRecord
         val minBufferSize = capture.bufferSize
-        val prevAudioMode = capture.previousAudioMode
         // Start with live microphone capture, not early-media playout. AEC3's
         // external-delay counters must not inherit pre-answer render history.
         echoCancellation.start(
@@ -4392,14 +4376,12 @@ fun onWfcDisabled(reason: String) {
         )
         SipUplinkAudioCleanup.cleanup(
             logTag = TAG,
-            context = ctxt,
             audioRecord = audioRecord,
             encoder = encoder,
             callStopped = callStopped,
             callGeneration = callGeneration,
             generation = generation,
             totalPacketsSent = rtpSequenceNumber.get(),
-            previousAudioMode = prevAudioMode,
         )
         return true
     }
@@ -6734,7 +6716,6 @@ fun onWfcDisabled(reason: String) {
         val decoderWorker: SipDownlinkAudioDecoderWorker,
         val playoutBuffers: SipDownlinkPcmPlayoutBuffers,
         val playoutThread: Thread,
-        val previousAudioMode: Int,
     )
 
     private fun createDownlinkAudioRuntime(
@@ -6749,8 +6730,6 @@ fun onWfcDisabled(reason: String) {
         }
 
         Rlog.d(TAG, "Downlink RTP receive started: codec=${audioCodec.name}/${audioCodec.sampleRate} gen=$generation")
-        val audioManager = ctxt.getSystemService(android.media.AudioManager::class.java)
-        val prevDecodeAudioMode = audioManager.mode
         var audioTrack: android.media.AudioTrack? = null
         var decoder: android.media.MediaCodec? = null
         var decoderWorker: SipDownlinkAudioDecoderWorker? = null
@@ -6764,10 +6743,6 @@ fun onWfcDisabled(reason: String) {
                 audioCodec = audioCodec,
             )
 
-            if (prevDecodeAudioMode != AudioManager.MODE_IN_COMMUNICATION) {
-                Rlog.d(TAG, "Decode thread forcing MODE_IN_COMMUNICATION before AudioTrack: was=$prevDecodeAudioMode")
-                audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-            }
             audioTrack = SipAudioTrackFactory.createVoiceCallTrack(
                 audioCodec = audioCodec,
             )
@@ -6804,18 +6779,15 @@ fun onWfcDisabled(reason: String) {
                 decoderWorker = decoderWorker,
                 playoutBuffers = downlinkPlayoutBuffers,
                 playoutThread = downlinkPlayoutThread,
-                previousAudioMode = prevDecodeAudioMode,
             )
         } catch (t: Throwable) {
             SipDownlinkAudioCleanup.cleanupStartupFailure(
                 logTag = TAG,
-                context = ctxt,
                 audioTrack = audioTrack,
                 decoder = decoder,
                 decoderWorker = decoderWorker,
                 playoutBuffers = downlinkPlayoutBuffers,
                 playoutThread = downlinkPlayoutThread,
-                previousAudioMode = prevDecodeAudioMode,
             )
             throw t
         }
@@ -6879,7 +6851,6 @@ fun onWfcDisabled(reason: String) {
                 downlinkRuntime?.let { runtime ->
                     SipDownlinkAudioCleanup.cleanup(
                         logTag = TAG,
-                        context = ctxt,
                         audioTrack = runtime.audioTrack,
                         decoder = runtime.decoder,
                         decoderWorker = runtime.decoderWorker,
@@ -6889,7 +6860,6 @@ fun onWfcDisabled(reason: String) {
                         callGeneration = callGeneration,
                         generation = gen,
                         receivedCount = receivedCount,
-                        previousAudioMode = runtime.previousAudioMode,
                     )
                 }
             }

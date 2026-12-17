@@ -355,6 +355,18 @@ class PhhMmTelFeature(
         }
     }
 
+    /**
+     * Makes Telecom use MODE_IN_COMMUNICATION for the call. The app must not set
+     * the mode: speaker and Bluetooth requests only work for the mode owner.
+     */
+    private fun useAndroidCallAudio() {
+        try {
+            setCallAudioHandler(AUDIO_HANDLER_ANDROID)
+        } catch (e: RuntimeException) {
+            Rlog.w(TAG, "Failed to select Android call audio", e)
+        }
+    }
+
     private fun refreshMmTelCapabilities(reason: String) {
         syncSipHandlerVoiceCapability(reason)
         notifyEnabledMmTelCapabilitiesChanged(reason)
@@ -681,6 +693,7 @@ class PhhMmTelFeature(
             outgoingCallActive = true
             outgoingCallSipCallId = null
             sipHandler.call(callee)
+            useAndroidCallAudio()
         }
 
             override fun getState(): Int {
@@ -828,6 +841,7 @@ class PhhMmTelFeature(
 
             sipHandler.onOutgoingCallProgressing = { _: Object, extras: Map<String, String> ->
                 Rlog.d(TAG, "Outgoing call progressing: $extras")
+                useAndroidCallAudio()
                 extras["call-id"]?.let { outgoingCallSipCallId = it }
                 session.mState = ImsCallSessionImplBase.State.ESTABLISHING
                 val callProfile = makeVoiceCallProfile()
@@ -1302,6 +1316,7 @@ sipHandler.imsFailureCallback = {
             val frameworkCallListener = notifyIncomingCall(incomingSession, incomingSession.getCallId(), Bundle())
             if (frameworkCallListener != null) {
                 incomingSession.setListener(frameworkCallListener)
+                useAndroidCallAudio()
             } else {
                 Rlog.w(TAG, "Framework rejected incoming IMS call ${incomingSession.getCallId()}")
                 forgetIncomingCallListener(incomingCallId)

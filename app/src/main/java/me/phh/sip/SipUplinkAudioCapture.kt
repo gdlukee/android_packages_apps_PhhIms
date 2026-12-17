@@ -1,7 +1,6 @@
 //SPDX-License-Identifier: GPL-2.0
 package me.phh.sip
 
-import android.content.Context
 import android.media.AudioRecord
 import android.media.MediaCodec
 import android.telephony.Rlog
@@ -9,13 +8,11 @@ import android.telephony.Rlog
 data class SipUplinkAudioCapture(
     val audioRecord: AudioRecord,
     val bufferSize: Int,
-    val previousAudioMode: Int,
 )
 
 object SipUplinkAudioCaptureStarter {
     fun start(
         logTag: String,
-        context: Context,
         audioCodec: NegotiatedAudioCodec,
         encoder: MediaCodec,
     ): SipUplinkAudioCapture? {
@@ -54,23 +51,16 @@ object SipUplinkAudioCaptureStarter {
         }
         Rlog.d(logTag, "AudioRecord created with minBufferSize=$minBufferSize, state=${audioRecord.state}")
 
-        val audioManager = SipAudioRecordRouting.pinBuiltinMic(
+        val started = SipAudioRecordStarter.startForImsUplink(
             logTag = logTag,
-            context = context,
-            audioRecord = audioRecord,
-        )
-
-        val previousAudioMode = SipAudioRecordStarter.startForImsUplink(
-            logTag = logTag,
-            audioManager = audioManager,
             audioRecord = audioRecord,
             encoder = encoder,
-        ) ?: return null
+        )
+        if (!started) return null
 
         return SipUplinkAudioCapture(
             audioRecord = audioRecord,
             bufferSize = minBufferSize,
-            previousAudioMode = previousAudioMode,
         )
     }
 }

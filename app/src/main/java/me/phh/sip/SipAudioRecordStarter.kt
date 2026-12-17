@@ -1,7 +1,6 @@
 //SPDX-License-Identifier: GPL-2.0
 package me.phh.sip
 
-import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaCodec
 import android.telephony.Rlog
@@ -9,12 +8,9 @@ import android.telephony.Rlog
 object SipAudioRecordStarter {
     fun startForImsUplink(
         logTag: String,
-        audioManager: AudioManager,
         audioRecord: AudioRecord,
         encoder: MediaCodec,
-    ): Int? {
-        val previousAudioMode = audioManager.mode
-        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+    ): Boolean {
         try {
             audioRecord.startRecording()
         } catch (t: Throwable) {
@@ -31,14 +27,13 @@ object SipAudioRecordStarter {
                 encoder.release()
             } catch (_: Throwable) {
             }
-            return null
+            return false
         }
         Rlog.d(
             logTag,
             "AudioRecord started, state=${audioRecord.recordingState} " +
-                "audioMode=${audioManager.mode} (was $previousAudioMode) " +
-                "preferredDevice=${audioRecord.preferredDevice?.type}"
+                "device=${audioRecord.routedDevice?.type}",
         )
-        return previousAudioMode
+        return true
     }
 }
