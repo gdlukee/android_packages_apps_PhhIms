@@ -8,15 +8,16 @@ object SipDtmfRtpPacketBuilder {
         timestamp: Int,
         event: Int,
         duration: Int,
-        repeatIndex: Int,
+        first: Boolean,
+        end: Boolean,
         volume: Int = 10,
     ): ByteArray {
-        val marker = if (repeatIndex == 0) 0x80 else 0x00
-        val end = if (repeatIndex >= 3) 0x80 else 0x00
+        val markerBit = if (first) 0x80 else 0x00
+        val endBit = if (end) 0x80 else 0x00
 
         val rtpHeader = byteArrayOf(
             0x80.toByte(),
-            (marker or payloadType).toByte(),
+            (markerBit or payloadType).toByte(),
             (sequenceNumber shr 8).toByte(),
             (sequenceNumber and 0xff).toByte(),
             (timestamp shr 24).toByte(),
@@ -31,7 +32,7 @@ object SipDtmfRtpPacketBuilder {
 
         val payload = byteArrayOf(
             event.toByte(),
-            (end or volume).toByte(),
+            (endBit or volume).toByte(),
             (duration shr 8).toByte(),
             (duration and 0xff).toByte(),
         )

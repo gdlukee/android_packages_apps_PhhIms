@@ -45,6 +45,7 @@ object SipUplinkAudioEncoder {
         audioCodec: NegotiatedAudioCodec,
         firstPacket: Boolean,
         realFrameCount: Int,
+        isSpeechPaused: () -> Boolean,
         nextSequenceNumber: () -> Int,
         nextTimestamp: () -> Int,
         sendFrame: (
@@ -100,6 +101,12 @@ object SipUplinkAudioEncoder {
                     break
                 }
                 if (outBufInfo.size - bufPos < frameSize) break
+
+                if (isSpeechPaused()) {
+                    nextTimestamp()
+                    bufPos += frameSize
+                    continue
+                }
 
                 val sequenceNumber = nextSequenceNumber()
                 val timestamp = nextTimestamp()

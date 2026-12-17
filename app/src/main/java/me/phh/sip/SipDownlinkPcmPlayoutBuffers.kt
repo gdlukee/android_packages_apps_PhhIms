@@ -9,6 +9,7 @@ data class SipDownlinkPcmPlayoutBuffers(
     val silenceFrame: ByteArray,
     val pcmQueue: ArrayBlockingQueue<ByteArray>,
     val running: AtomicBoolean,
+    val dtmfTone: SipDownlinkDtmfTone,
 ) {
     companion object {
         fun create(
@@ -24,6 +25,7 @@ data class SipDownlinkPcmPlayoutBuffers(
                 silenceFrame = ByteArray(frameBytes),
                 pcmQueue = ArrayBlockingQueue(queueCapacity),
                 running = AtomicBoolean(true),
+                dtmfTone = SipDownlinkDtmfTone(audioCodec.sampleRate),
             )
         }
     }

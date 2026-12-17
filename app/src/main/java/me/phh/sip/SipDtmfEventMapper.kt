@@ -13,14 +13,4 @@ object SipDtmfEventMapper {
             'D' -> 15
             else -> null
         }
-
-    fun durationSteps(durationSamples: Int): List<Int> =
-        listOf(
-            durationSamples / 4,
-            durationSamples / 2,
-            durationSamples,
-            durationSamples,
-            durationSamples,
-            durationSamples,
-        )
 }

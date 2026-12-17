@@ -19,6 +19,7 @@ import java.io.*
 import java.net.*
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
@@ -36,6 +37,10 @@ class SipHandler(
         // send() and receive() on the same socket object; a long blocking receive
         // can therefore stall uplink RTP sends for the whole SO_TIMEOUT window.
         private const val RTP_SOCKET_RECEIVE_TIMEOUT_MS = 20
+
+        private const val MIN_DTMF_DURATION_MS = 160
+        private const val DTMF_PACKET_INTERVAL_MS = 20
+        private const val DTMF_END_PACKETS = 3
 
         private const val INCOMING_ACCEPT_IMS_ACCESS_CHANGE_GUARD_MS = 1_200L
         private const val REGISTER_REFRESH_RETRY_RESPONSE_TIMEOUT_MS = 15_000L
@@ -4365,6 +4370,7 @@ fun onWfcDisabled(reason: String) {
             callGeneration = callGeneration,
             generation = generation,
             gainQ8 = imsUplinkGainQ8,
+            isSpeechPaused = { dtmfSending.get() },
             nextSequenceNumber = { rtpSequenceNumber.getAndIncrement() },
             nextTimestamp = { rtpTimestampSamples.getAndAdd(audioCodec.rtpTimestampStep) },
             sendFrame = sendFrame@{ sequenceNumber, timestamp, storageFrame, marker, frameType, frameSize, frameCount ->
@@ -6685,6 +6691,7 @@ fun onWfcDisabled(reason: String) {
         receivedCount: Int,
         audioCodec: NegotiatedAudioCodec,
         decoderWorker: SipDownlinkAudioDecoderWorker,
+        dtmfTone: SipDownlinkDtmfTone,
     ) {
         if (receiveCall.outgoing) {
             if (callStarted.get()) {
@@ -6701,6 +6708,10 @@ fun onWfcDisabled(reason: String) {
         // only decoded FT=7, which made calls silent whenever the network switched
         // to a lower AMR mode such as FT=2.
         val pt = SipRtpPacketParser.payloadType(dgramBuf)
+        if (pt == receiveCall.dtmfTrack) {
+            dtmfTone.onPacket(dgramBuf, dgram.length)
+            return
+        }
         val amrFrame = SipAmrRtpPayload.storageFrameFromBandwidthEfficientRtp(audioCodec, dgramBuf, dgram.length)
         val ftForLog = amrFrame?.ft ?: 15
 
@@ -6806,6 +6817,7 @@ fun onWfcDisabled(reason: String) {
     private fun runDownlinkRtpReceiveLoop(
         audioCodec: NegotiatedAudioCodec,
         decoderWorker: SipDownlinkAudioDecoderWorker,
+        dtmfTone: SipDownlinkDtmfTone,
         generation: Int,
     ): Int {
         var receivedCount = 0
@@ -6828,6 +6840,7 @@ fun onWfcDisabled(reason: String) {
                 receivedCount = receivedCount,
                 audioCodec = audioCodec,
                 decoderWorker = decoderWorker,
+                dtmfTone = dtmfTone,
             )
         }
         return receivedCount
@@ -6848,6 +6861,7 @@ fun onWfcDisabled(reason: String) {
                 receivedCount = runDownlinkRtpReceiveLoop(
                     audioCodec = audioCodec,
                     decoderWorker = downlinkRuntime.decoderWorker,
+                    dtmfTone = downlinkRuntime.playoutBuffers.dtmfTone,
                     generation = gen,
                 )
             } catch (t: Throwable) {
@@ -6884,48 +6898,60 @@ fun onWfcDisabled(reason: String) {
         }
         val event = SipDtmfEventMapper.eventForChar(c)
         if (event == null) {
-            Rlog.w(TAG, "Ignoring unsupported DTMF char: $c")
+            Rlog.w(TAG, "Ignoring unsupported DTMF char")
             return
         }
 
-        thread {
+        // One event after the other: fast key presses must not overlap.
+        dtmfExecutor.execute {
             try {
-                // RFC 4733 telephone-event. Keep one RTP timestamp for the whole event,
-                // increase duration, and repeat the final packet with the E bit set.
-                val dtmfCall = currentCall ?: call
-                val timestamp = SipDtmfTimestampAllocator.allocate(
-                    audioCodec = dtmfCall.audioCodec,
-                    durationMs = durationMs,
-                    mediaTimestampSamples = rtpTimestampSamples,
-                    dtmfTimestampSamples = rtpDtmfTimestampSamples,
-                )
-                val durationSamples = (durationMs.coerceAtLeast(160) * dtmfCall.audioCodec.sampleRate) / 1000
-                val steps = SipDtmfEventMapper.durationSteps(durationSamples)
-                Rlog.d(TAG, "Sending RTP DTMF event=$event char=$c payload=${dtmfCall.dtmfTrack} durationMs=$durationMs timestamp=$timestamp sequenceBase=${rtpSequenceNumber.get()} remote=${dtmfCall.rtpRemoteAddr}:${dtmfCall.rtpRemotePort}")
-                for ((index, duration) in steps.withIndex()) {
-                    val sendCall = currentCall ?: return@thread
-                    val sequenceNumber = rtpSequenceNumber.getAndIncrement()
-                    val buf = SipDtmfRtpPacketBuilder.buildTelephoneEventPacket(
-                        payloadType = sendCall.dtmfTrack,
-                        sequenceNumber = sequenceNumber,
-                        timestamp = timestamp,
-                        event = event,
-                        duration = duration,
-                        repeatIndex = index,
-                    )
-                    if (!RtpPacketSender.send(
-                        tag = TAG,
-                        rtpSocket = sendCall.rtpSocket,
-                        bytes = buf,
-                        remoteAddr = sendCall.rtpRemoteAddr,
-                        remotePort = sendCall.rtpRemotePort,
-                        label = "RTP DTMF event=$event char=$c seq=$sequenceNumber ts=$timestamp duration=$duration end=${index >= 3}",
-                    )) return@thread
-                    Thread.sleep(20)
-                }
+                dtmfSending.set(true)
+                sendDtmfEvent(currentCall ?: call, event, durationMs.coerceAtLeast(MIN_DTMF_DURATION_MS))
             } catch (t: Throwable) {
-                Rlog.e(TAG, "Failed to send RTP DTMF char=$c", t)
+                Rlog.e(TAG, "Failed to send RTP DTMF", t)
+            } finally {
+                dtmfSending.set(false)
             }
+        }
+    }
+
+    // RFC 4733: all packets of an event have the timestamp of its start, the
+    // duration grows in real time and the final packet is sent three times.
+    private fun sendDtmfEvent(call: Call, event: Int, durationMs: Int) {
+        val timestamp = SipDtmfTimestampAllocator.allocate(
+            audioCodec = call.audioCodec,
+            durationMs = durationMs,
+            mediaTimestampSamples = rtpTimestampSamples,
+            dtmfTimestampSamples = rtpDtmfTimestampSamples,
+        )
+        Rlog.d(
+            TAG,
+            "Sending RTP DTMF event=${Rlog.pii(TAG, event)} payload=${call.dtmfTrack} " +
+                "durationMs=$durationMs timestamp=$timestamp remote=${call.rtpRemoteAddr}:${call.rtpRemotePort}",
+        )
+        val updates = durationMs / DTMF_PACKET_INTERVAL_MS
+        for (packet in 1..updates + DTMF_END_PACKETS) {
+            val sendCall = currentCall ?: return
+            val durationSteps = packet.coerceAtMost(updates)
+            val bytes = SipDtmfRtpPacketBuilder.buildTelephoneEventPacket(
+                payloadType = sendCall.dtmfTrack,
+                sequenceNumber = rtpSequenceNumber.getAndIncrement(),
+                timestamp = timestamp,
+                event = event,
+                duration = durationSteps * DTMF_PACKET_INTERVAL_MS * sendCall.audioCodec.sampleRate / 1000,
+                first = packet == 1,
+                end = packet > updates,
+            )
+            val sent = RtpPacketSender.send(
+                tag = TAG,
+                rtpSocket = sendCall.rtpSocket,
+                bytes = bytes,
+                remoteAddr = sendCall.rtpRemoteAddr,
+                remotePort = sendCall.rtpRemotePort,
+                label = "RTP DTMF packet $packet",
+            )
+            if (!sent) return
+            Thread.sleep(DTMF_PACKET_INTERVAL_MS.toLong())
         }
     }
 
@@ -6941,6 +6967,9 @@ fun onWfcDisabled(reason: String) {
     // PhhIms DTMF timestamp guard: each telephone-event digit must get a
     // fresh RTP timestamp even if the normal uplink encoder timestamp stalls.
     private val rtpDtmfTimestampSamples = AtomicInteger(0)
+
+    private val dtmfExecutor = Executors.newSingleThreadExecutor()
+    private val dtmfSending = AtomicBoolean(false)
 
     private val echoCancellation = SipEchoCancellationSession(TAG)
     private val prAckWaitTracker = PrackWaitTracker()

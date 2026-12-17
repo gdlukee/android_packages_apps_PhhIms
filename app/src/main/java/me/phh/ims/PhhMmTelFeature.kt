@@ -803,12 +803,12 @@ class PhhMmTelFeature(
             }
 
             override fun sendDtmf(c: Char, result: Message?) {
-                Rlog.d(TAG, "Sending outgoing DTMF $c")
+                Rlog.d(TAG, "Sending outgoing DTMF")
                 sipHandler.sendDtmf(c)
                 result?.sendToTarget()
             }
             override fun startDtmf(c: Char) {
-                Rlog.d(TAG, "Starting outgoing DTMF $c")
+                Rlog.d(TAG, "Starting outgoing DTMF")
                 sipHandler.sendDtmf(c)
             }
             override fun stopDtmf() {
@@ -1280,13 +1280,13 @@ sipHandler.imsFailureCallback = {
                 }
 
                 override fun sendDtmf(c: Char, result: Message?) {
-                    Rlog.d(TAG, "Sending incoming-call DTMF $c")
+                    Rlog.d(TAG, "Sending incoming-call DTMF")
                     sipHandler.sendDtmf(c)
                     result?.sendToTarget()
                 }
 
                 override fun startDtmf(c: Char) {
-                    Rlog.d(TAG, "Starting incoming-call DTMF $c")
+                    Rlog.d(TAG, "Starting incoming-call DTMF")
                     sipHandler.sendDtmf(c)
                 }
 

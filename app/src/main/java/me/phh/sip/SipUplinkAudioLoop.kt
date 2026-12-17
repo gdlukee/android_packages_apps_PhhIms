@@ -19,6 +19,7 @@ internal object SipUplinkAudioLoop {
         callGeneration: AtomicInteger,
         generation: Int,
         gainQ8: Int,
+        isSpeechPaused: () -> Boolean,
         nextSequenceNumber: () -> Int,
         nextTimestamp: () -> Int,
         sendFrame: (
@@ -86,6 +87,7 @@ internal object SipUplinkAudioLoop {
                 audioCodec = audioCodec,
                 firstPacket = firstPacket,
                 realFrameCount = realFrameCount,
+                isSpeechPaused = isSpeechPaused,
                 nextSequenceNumber = nextSequenceNumber,
                 nextTimestamp = nextTimestamp,
                 sendFrame = sendFrame,

@@ -123,7 +123,7 @@ internal object SipDownlinkPcmPlayout {
                     }
 
                     val queuedPcm = if (holdForRebuffer) null else buffers.pcmQueue.poll()
-                    val pcm =
+                    val speechPcm =
                         if (queuedPcm != null) {
                             realFramesSinceLastUnderrun++
                             if (
@@ -162,7 +162,7 @@ internal object SipDownlinkPcmPlayout {
 
                     if (queuedPcm == null) {
                         fillerFrames++
-                        if (pcm !== buffers.silenceFrame) {
+                        if (speechPcm !== buffers.silenceFrame) {
                             if (fillerFrames == 1 || fillerFrames == DOWNLINK_UNDERRUN_CONCEALMENT_FRAMES) {
                                 Rlog.d(
                                     logTag,
@@ -197,6 +197,7 @@ internal object SipDownlinkPcmPlayout {
                         fillerFrames = 0
                     }
 
+                    val pcm = buffers.dtmfTone.nextFrame(buffers.frameBytes) ?: speechPcm
                     level.add(pcm, pcm.size)
                     echoCancellation.processRender(
                         pcm = pcm,
