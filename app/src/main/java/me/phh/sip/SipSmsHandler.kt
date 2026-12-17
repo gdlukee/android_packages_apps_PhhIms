@@ -227,7 +227,10 @@ internal class SipSmsHandler(
                 try {
                     receivedCb(token, "3gpp", sms.pdu!!)
                 } catch (t: Throwable) {
-                    Rlog.d(tag, "Failed sending SMS to framework", t)
+                    // Reject at SIP level so the network retries or falls back to CS.
+                    Rlog.w(tag, "Failed sending SMS to framework", t)
+                    smsLock.withLock { smsHeadersMap.remove(token) }
+                    return 500
                 }
             }
 
