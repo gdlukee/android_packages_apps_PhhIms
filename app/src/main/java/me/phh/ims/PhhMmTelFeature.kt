@@ -657,8 +657,10 @@ class PhhMmTelFeature(
             Rlog.d(TAG, "Starting outgoing IMS call")
             outgoingCallProgressReported = false
 
-            if (!sipHandler.isReadyForOutgoingCall()) {
-                Rlog.w(TAG, "Rejecting outgoing call while IMS is reconnecting/not ready")
+            if (profile.serviceType == ImsCallProfile.SERVICE_TYPE_EMERGENCY ||
+                !this@PhhMmTelFeature::sipHandler.isInitialized ||
+                !sipHandler.isReadyForOutgoingCall()) {
+                Rlog.w(TAG, "Rejecting outgoing call: emergency, or IMS reconnecting/not ready")
                 mState = State.TERMINATED
 
                 if (this::mListener.isInitialized) {
@@ -1496,9 +1498,22 @@ sipHandler.imsFailureCallback = {
     override fun shouldProcessCall(numbers: Array<out String>): Int {
         Rlog.d(TAG, "Should process call count=${numbers.size}")
 
+        // Emergency calls always stay on CS: this ImsService has no emergency support.
+        val telephony = mContext.getSystemService(TelephonyManager::class.java)
+        val emergency = numbers.any { number ->
+            try {
+                telephony.isEmergencyNumber(number)
+            } catch (t: Throwable) {
+                true
+            }
+        }
+        if (emergency || !this::sipHandler.isInitialized) {
+            Rlog.w(TAG, "Placing call over CS: emergency=$emergency")
+            return 1 /* PROCESS_CALL_CSFB */
+        }
+
         val csfbNumber = numbers.firstOrNull { number ->
-            this::sipHandler.isInitialized &&
-                sipHandler.shouldForceCsfbForOutgoingDialString(number)
+            sipHandler.shouldForceCsfbForOutgoingDialString(number)
         }
         if (csfbNumber != null) {
             Rlog.w(
