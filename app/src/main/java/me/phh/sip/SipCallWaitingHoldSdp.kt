@@ -8,23 +8,16 @@ internal object SipCallWaitingHoldSdp {
     fun build(
         call: SipHandler.Call,
         localAddress: InetAddress,
-        mySip: String,
-        myTel: String,
         holdDirection: String = "sendonly",
     ): ByteArray {
         val ipType = if (localAddress is Inet6Address) "IP6" else "IP4"
         val sessionVersion = call.localSdpVersion.incrementAndGet().coerceAtLeast(3)
-        val owner = mySip
-            .removePrefix("sip:")
-            .substringBefore('@')
-            .trim('<', '>', ' ')
-            .ifBlank { myTel.ifBlank { "phh" } }
         val bandwidth = SipAudioCodecNegotiator.sdpBandwidthAsKbps(call.audioCodec)
         val speechFmtp = SipAudioCodecNegotiator.defaultSpeechFmtpAnswer(call.amrTrack, call.audioCodec)
         val lines = listOf(
             "v=0",
-            "o=$owner 1 $sessionVersion IN $ipType ${localAddress.hostAddress}",
-            "s=phh voice call hold",
+            "o=- 1 $sessionVersion IN $ipType ${localAddress.hostAddress}",
+            "s=phh voice call",
             "c=IN $ipType ${localAddress.hostAddress}",
             "b=AS:$bandwidth",
             "b=RS:0",

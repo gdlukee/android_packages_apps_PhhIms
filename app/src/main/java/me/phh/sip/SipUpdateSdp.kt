@@ -231,14 +231,13 @@ internal object SipUpdateSdpAnswerBuilder {
         val selectedAudioCodec = call.audioCodec
         val allTracks = listOf(amrTrack, dtmfTrack)
         val ipType = if (localAddr is Inet6Address) "IP6" else "IP4"
-        val owner = request.destination.substringAfter("sip:").substringBefore("@").ifBlank { "-" }
         val sdpVersion = call.localSdpVersion.incrementAndGet()
         val remoteMaxptime = attributes.firstOrNull { it.startsWith("maxptime:") } ?: "maxptime:240"
         val sdpBandwidthAs = SipAudioCodecNegotiator.sdpBandwidthAsKbps(selectedAudioCodec)
 
         val answerSdpLines = listOf(
             "v=0",
-            "o=$owner 1 $sdpVersion IN $ipType ${localAddr.hostAddress}",
+            "o=- 1 $sdpVersion IN $ipType ${localAddr.hostAddress}",
             "s=phh voice call",
             "c=IN $ipType ${localAddr.hostAddress}",
             "b=AS:$sdpBandwidthAs",

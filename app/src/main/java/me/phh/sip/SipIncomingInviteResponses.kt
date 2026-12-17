@@ -13,7 +13,6 @@ internal data class IncomingInviteSdpAnswer(
 
 internal object SipIncomingInviteSdpAnswerBuilder {
     fun build(
-        owner: String,
         rtpSocket: DatagramSocket,
         sdpBandwidthAs: Int,
         allTracks: List<Int>,
@@ -33,7 +32,7 @@ internal object SipIncomingInviteSdpAnswerBuilder {
         val ipType = if(localAddr is Inet6Address) "IP6" else "IP4"
         val sdpLines = mutableListOf(
             "v=0",
-            "o=$owner 1 2 IN $ipType ${localAddr.hostAddress}",
+            "o=- 1 2 IN $ipType ${localAddr.hostAddress}",
             "s=phh voice call",
             "c=IN $ipType ${localAddr.hostAddress}",
             "b=AS:$sdpBandwidthAs",

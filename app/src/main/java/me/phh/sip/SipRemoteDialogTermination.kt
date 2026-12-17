@@ -4,17 +4,6 @@ import java.io.OutputStream
 
 internal object SipRemoteDialogTermination {
 
-    fun localDialogRequestWriter(
-        incomingResponseWriter: OutputStream?,
-        registeredDialogWriter: OutputStream?,
-        fallbackWriter: () -> OutputStream,
-    ): OutputStream =
-        incomingResponseWriter ?: registeredDialogWriter ?: fallbackWriter()
-
-
-
-
-
     fun deferredLocalByeAfterAckLog(): String =
         "ACK received after local pre-ACK hangup; sending deferred BYE"
 

@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.*
 import java.net.*
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -662,7 +663,11 @@ private val smsHandler = SipSmsHandler(
         callStarted.set(false)
         threadsStarted.set(false)
 
+        if (heldForegroundCall == null && pendingSwapHeldActiveCall == null) {
+            locallyHeldCallIds.clear()
+            callIdsAwaitingSdpAnswer.clear()
         }
+
         if (reason != "pending waiting INVITE reject") {
             clearPendingWaitingInvite(reason = "call runtime stopped: $reason")
         }
@@ -3497,11 +3502,22 @@ fun onWfcDisabled(reason: String) {
         )
     }
 
+    private val locallyHeldCallIds = ConcurrentHashMap.newKeySet<String>()
+    private val callIdsAwaitingSdpAnswer = ConcurrentHashMap.newKeySet<String>()
+
     fun handleAck(request: SipRequest): Int {
         val callId = request.callIdOrEmpty()
         val call = currentCall
         val currentCallId = call?.callIdOrNull()
         Rlog.d(TAG, SipAckHandling.receivedLog(callId, currentCallId, call?.outgoing))
+        if (callIdsAwaitingSdpAnswer.remove(callId)) {
+            applySdpAnswerFromAck(request, callId)
+            return SipAckHandling.okStatus()
+        }
+        if (callId in locallyHeldCallIds) {
+            // Must not restart the media of a held call.
+            return SipAckHandling.okStatus()
+        }
         if (call != null && !call.outgoing && currentCallId == callId) {
             callStarted.set(true)
             incomingAcceptedAwaitingAck.set(false)
@@ -4395,9 +4411,14 @@ fun onWfcDisabled(reason: String) {
         incomingMicStartDelayMs: Long,
         reason: String,
     ) {
-        rtpSequenceNumber.set(0)
-        rtpTimestampSamples.set(0)
-        rtpDtmfTimestampSamples.set(0)
+        // Also runs when a held call is resumed. The numbers must go on then, else
+        // the remote side drops the packets as old ones.
+        if (rtpStreamCallId != callId) {
+            rtpStreamCallId = callId
+            rtpSequenceNumber.set(0)
+            rtpTimestampSamples.set(0)
+            rtpDtmfTimestampSamples.set(0)
+        }
         Rlog.d(
             TAG,
             SipUplinkEncodeThreadLog.encodeThreadStarted(
@@ -5054,16 +5075,10 @@ fun onWfcDisabled(reason: String) {
             byeHeaders = byeHeaders,
         )
         Rlog.d(TAG, SipRemoteDialogTermination.byeLog(bye))
-        val registeredDialogWriter =
-            callId?.let { dispatcher.writerForCallId(it) }
+        // Not on the flow of the incoming INVITE: the P-CSCF opened it for its own
+        // requests and ignores ours there.
         val byeWriter = try {
-            SipRemoteDialogTermination.localDialogRequestWriter(
-                incomingResponseWriter = call.incomingResponseWriter,
-                registeredDialogWriter = registeredDialogWriter,
-                fallbackWriter = {
-                    mainSipWriterForOutbound("local BYE")
-                },
-            )
+            mainSipWriterForOutbound("local BYE")
         } catch (t: Throwable) {
             recoverAfterLocalTerminateWriteFailure(
                 requestName = "BYE",
@@ -5073,13 +5088,6 @@ fun onWfcDisabled(reason: String) {
             )
             return
         }
-        Rlog.d(
-            TAG,
-            "Routing local BYE on dialog flow: " +
-                "callId=$callId " +
-                "incomingWriter=${call.incomingResponseWriter != null} " +
-                "registeredWriter=${registeredDialogWriter != null}",
-        )
         if (!writeSipBytesWithFlush(
                 byeWriter,
                 SipRemoteDialogTermination.byeWriteLabel(),
@@ -5176,7 +5184,8 @@ fun onWfcDisabled(reason: String) {
             Rlog.w(TAG, SipRemoteDialogTermination.outgoingUnconfirmedNoPendingInviteLog())
         }
 
-        if (!call.outgoing && incomingFinalResponseSent.get() && !callStarted.get()) {
+        val locallyHeld = currentCallId in locallyHeldCallIds
+        if (!call.outgoing && incomingFinalResponseSent.get() && !callStarted.get() && !locallyHeld) {
             Rlog.w(TAG, SipRemoteDialogTermination.incomingPreAckHangupLog())
             incomingHangupAfterAck.set(true)
             Rlog.d(TAG, SipRemoteDialogTermination.incomingPreAckKeepaliveLog())
@@ -6926,6 +6935,8 @@ fun onWfcDisabled(reason: String) {
     val threadsStarted = AtomicBoolean(false)
     val callGeneration = AtomicInteger(0)
     private val rtpSequenceNumber = AtomicInteger(0)
+    @Volatile
+    private var rtpStreamCallId: String? = null
     private val rtpTimestampSamples = AtomicInteger(0)
     // PhhIms DTMF timestamp guard: each telephone-event digit must get a
     // fresh RTP timestamp even if the normal uplink encoder timestamp stalls.
@@ -7050,9 +7061,70 @@ fun onWfcDisabled(reason: String) {
     }
 
 
+    /**
+     * A re-INVITE without SDP asks for our offer, the answer comes in the ACK
+     * (RFC 3261 14.2). The network does it to connect the hold music.
+     */
+    private fun offerSdpForInDialogInvite(
+        request: SipRequest,
+        call: Call,
+        responseWriter: OutputStream,
+    ): Int {
+        val callId = request.callIdOrEmpty()
+        val direction = if (callId in locallyHeldCallIds) "sendonly" else "sendrecv"
+        Rlog.d(TAG, "In-dialog INVITE without SDP, sending our offer: callId=$callId direction=$direction")
+
+        val response = SipInDialogInvite.okResponseWithSdp(
+            request = request,
+            contact = call.callHeaders["contact"]!!.first(),
+            answerSdp = buildCallWaitingHoldSdp(call, holdDirection = direction),
+            inDialogSessionTimerHeaders = SipInDialogInvite.sessionTimerHeaders(request, TAG),
+            logTag = TAG,
+        )
+        callIdsAwaitingSdpAnswer += callId
+        if (!SipInDialogInvite.writeOkResponse(responseWriter, response)) {
+            callIdsAwaitingSdpAnswer -= callId
+            reconnectIms("in-dialog INVITE 200 response write failed")
+            return 0
+        }
+        sessionRefresher.updateFromIncomingRequest(callId = callId, requestHeaders = request.headers)
+        return 0
+    }
+
+    private fun applySdpAnswerFromAck(request: SipRequest, callId: String) {
+        val call = listOf(currentCall, pendingSwapHeldActiveCall, heldForegroundCall)
+            .firstOrNull { it?.callIdOrNull() == callId } ?: return
+        val answer = SipInDialogInvite.parseSdpOffer(
+            request = request,
+            callId = callId,
+            cseq = request.headers["cseq"]?.getOrNull(0).orEmpty(),
+            logTag = TAG,
+        )
+        if (answer == null) {
+            Rlog.w(TAG, "ACK has no usable SDP answer, keeping the RTP target: callId=$callId")
+            return
+        }
+        // The socket is only connected for outgoing calls.
+        if (call.rtpSocket.isConnected) {
+            call.rtpSocket.connect(answer.rtpRemoteAddr, answer.rtpRemotePort)
+        }
+        updateDialogCallFromInDialogInviteSdp(
+            call = call,
+            request = request,
+            answerSdp = call.sdp,
+            amrTrack = call.amrTrack,
+            amrTrackDesc = call.amrTrackDesc,
+            dtmfTrack = call.dtmfTrack,
+            dtmfTrackDesc = call.dtmfTrackDesc,
+            rtpRemoteAddr = answer.rtpRemoteAddr,
+            rtpRemotePort = answer.rtpRemotePort,
+        )
+    }
+
     private fun handleInDialogInvite(request: SipRequest, call: Call, responseWriter: OutputStream): Int {
         val callId = request.callIdOrEmpty()
         val cseq = request.headers["cseq"]?.getOrNull(0).orEmpty()
+        if (request.body.isEmpty()) return offerSdpForInDialogInvite(request, call, responseWriter)
         val offer = SipInDialogInvite.parseSdpOffer(
             request = request,
             callId = callId,
@@ -7592,8 +7664,6 @@ fun onWfcDisabled(reason: String) {
         SipCallWaitingHoldSdp.build(
             call = call,
             localAddress = socket.gLocalAddr(),
-            mySip = mySip,
-            myTel = myTel,
             holdDirection = holdDirection,
         )
 
@@ -7693,6 +7763,7 @@ fun onWfcDisabled(reason: String) {
                         headers = response.headers,
                         localRefresher = "uac",
                     )
+                    locallyHeldCallIds += callId
                     pauseCurrentCallMediaForLocalHold(
                         call = call,
                         reason = "local hold re-INVITE accepted",
@@ -7806,6 +7877,8 @@ fun onWfcDisabled(reason: String) {
                 logTag = TAG,
                 respSdp = respSdp,
                 rtpSocket = call.rtpSocket,
+                // See createIncomingRtpSocket().
+                connectSocket = call.outgoing,
             )
             call.copy(
                 rtpRemoteAddr = endpoint.rtpRemoteAddr,
@@ -7825,6 +7898,7 @@ fun onWfcDisabled(reason: String) {
 
     private fun startResumedHeldForegroundMedia(call: Call, reason: String) {
         val callId = call.callIdOrEmpty()
+        locallyHeldCallIds -= callId
         val generation = callGeneration.incrementAndGet()
         currentCall = call
         callStopped.set(false)
@@ -7848,6 +7922,7 @@ fun onWfcDisabled(reason: String) {
 
     private fun startResumedCurrentForegroundMedia(call: Call, reason: String) {
         val callId = call.callIdOrEmpty()
+        locallyHeldCallIds -= callId
         val generation = callGeneration.incrementAndGet()
         currentCall = call
         callStopped.set(false)
@@ -7902,6 +7977,7 @@ fun onWfcDisabled(reason: String) {
                     false
                 }
                 in 200..299 -> {
+                    locallyHeldCallIds -= callId
                     Rlog.w(
                         TAG,
                         "Current foreground resume re-INVITE accepted: " +
@@ -7997,6 +8073,7 @@ fun onWfcDisabled(reason: String) {
                     false
                 }
                 in 200..299 -> {
+                    locallyHeldCallIds -= callId
                     Rlog.w(TAG, "Call-waiting resume re-INVITE accepted: callId=$callId status=${response.statusCode} cseq=$cseq")
                     if (!sendAckForLocalReinvite2xx(
                             call = call,
@@ -8436,6 +8513,7 @@ fun onWfcDisabled(reason: String) {
             localAddr = localAddr,
             rtpRemoteAddr = rtpRemoteAddr,
             rtpRemotePort = rtpRemotePort,
+            receiveTimeoutMs = RTP_SOCKET_RECEIVE_TIMEOUT_MS,
             bindSocket = { rtpSocket -> network.bindSocket(rtpSocket) },
             reconnectIms = { reason -> reconnectIms(reason) },
         )

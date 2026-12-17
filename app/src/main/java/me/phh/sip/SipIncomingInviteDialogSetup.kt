@@ -72,7 +72,6 @@ internal object SipIncomingInviteDialogSetup {
         logTag: String,
     ): IncomingInviteDialogSetupState {
         val incomingSdpAnswer = SipIncomingInviteSdpAnswerBuilder.build(
-            owner = incomingOffer.owner,
             rtpSocket = rtpSocket,
             sdpBandwidthAs = incomingOffer.sdpBandwidthAs,
             allTracks = incomingOffer.allTracks,
@@ -119,6 +118,7 @@ internal object SipIncomingInviteDialogSetup {
         localAddr: InetAddress,
         rtpRemoteAddr: InetAddress,
         rtpRemotePort: String,
+        receiveTimeoutMs: Int,
         bindSocket: (DatagramSocket) -> Unit,
         reconnectIms: (String) -> Unit,
     ): DatagramSocket? {
@@ -131,6 +131,9 @@ internal object SipIncomingInviteDialogSetup {
         }
         try {
             bindSocket(rtpSocket)
+            // Without it receive() blocks, with the lock of the socket, when the
+            // remote side sends no RTP (hold).
+            rtpSocket.soTimeout = receiveTimeoutMs
             // Do not connect incoming RTP sockets. A connected DatagramSocket filters
             // received UDP packets to the connected remote address and port. Some IMS
             // media gateways send downlink RTP from a source port different from the
