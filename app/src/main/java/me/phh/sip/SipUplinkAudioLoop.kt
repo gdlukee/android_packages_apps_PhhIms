@@ -36,6 +36,7 @@ internal object SipUplinkAudioLoop {
             "IMS uplink gain q8=$gainQ8 ${SipUplinkGain.propertySummary()}",
         )
 
+        val level = SipPcmLevelLogger(logTag, "Uplink mic", audioCodec.sampleRate)
         var firstPacket = true
         var realFrameCount = 0
         val buffer = ByteArray(bufferSize)
@@ -50,6 +51,8 @@ internal object SipUplinkAudioLoop {
 
             if (callStopped.get() || callGeneration.get() != generation) break
             if (nRead <= 0) continue
+
+            level.add(buffer, nRead)
 
             val aecSize = echoCancellation.processCapture(
                 pcm = buffer,

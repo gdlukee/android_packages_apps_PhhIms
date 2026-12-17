@@ -119,6 +119,7 @@ internal class SipDispatcher(
         }
 
         Rlog.d(tag, "Received ${msg?.safeLogSummary() ?: "end-of-stream"}")
+        msg?.let { SipTrace.log("<", it.toByteArray()) }
 
         if (msg is SipResponse) {
             return handleResponse(msg)

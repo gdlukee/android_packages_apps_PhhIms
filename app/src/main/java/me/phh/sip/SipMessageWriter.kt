@@ -24,6 +24,7 @@ internal object SipMessageWriter {
             .lineSequence()
             .firstOrNull()
             .orEmpty()
+        SipTrace.log(">", bytes)
         return try {
             synchronized(writer) {
                 writer.write(bytes)

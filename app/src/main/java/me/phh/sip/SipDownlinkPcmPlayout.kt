@@ -50,6 +50,7 @@ internal object SipDownlinkPcmPlayout {
                 Rlog.w(logTag, "Failed to set downlink PCM playout thread priority", t)
             }
 
+            val level = SipPcmLevelLogger(logTag, "Downlink", audioCodec.sampleRate)
             var fillerFrames = 0
             var startupConcealmentPrimed = false
             var realFramesSinceLastUnderrun = 0
@@ -196,6 +197,7 @@ internal object SipDownlinkPcmPlayout {
                         fillerFrames = 0
                     }
 
+                    level.add(pcm, pcm.size)
                     echoCancellation.processRender(
                         pcm = pcm,
                         generation = generation,
