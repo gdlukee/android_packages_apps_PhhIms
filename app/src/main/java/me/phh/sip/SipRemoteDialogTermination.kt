@@ -91,6 +91,12 @@ internal object SipRemoteDialogTermination {
             "localHangup" to "true",
         )
 
+    fun staleHangupCancellationExtras(callId: String?): Map<String, String> =
+        mapOf(
+            "statusString" to "Local hangup",
+            "localHangup" to "true",
+        ) + if (callId == null) mapOf("outgoingCall" to "true") else mapOf("call-id" to callId)
+
     fun terminateWithoutCallLog(): String =
         "terminateCall without currentCall or pending outgoing INVITE"
 

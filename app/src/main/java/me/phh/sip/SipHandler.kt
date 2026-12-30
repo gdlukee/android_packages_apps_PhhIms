@@ -5158,6 +5158,11 @@ fun onWfcDisabled(reason: String) {
             }
 
             Rlog.w(TAG, SipRemoteDialogTermination.terminateWithoutCallLog())
+            onCancelledCall?.invoke(
+                Object(),
+                "",
+                SipRemoteDialogTermination.staleHangupCancellationExtras(callId),
+            )
             return
         }
 
