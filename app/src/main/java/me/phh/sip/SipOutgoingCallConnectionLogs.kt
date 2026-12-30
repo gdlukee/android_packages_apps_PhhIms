@@ -52,6 +52,7 @@ internal object SipOutgoingCallConnectionLogs {
             "call-id" to callId,
             "statusCode" to "480",
             "statusString" to "No post-answer RTP",
+            "outgoingCall" to "true",
             "remoteNoMediaRelease" to "true",
         )
 
