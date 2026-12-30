@@ -5667,6 +5667,10 @@ fun onWfcDisabled(reason: String) {
             if (confirmedOutgoingCall != null) {
                 confirmedOutgoingCall.outgoingRtpReceived.set(false)
                 Rlog.d(TAG, SipOutgoingInviteFinalAckState.finalInviteAnswerClearsEarlyMediaGateLog(finalInviteCallId))
+                if (threadsStarted.compareAndSet(false, true)) {
+                    callDecodeThread()
+                    callEncodeThread()
+                }
                 scheduleOutgoingPostAnswerRtpTimeout(finalInviteCallId)
                 maybeNotifyOutgoingCallConnected(
                     confirmedOutgoingCall,
